@@ -1,4 +1,5 @@
 from flask import abort
+from sqlalchemy import func, update
 
 from kalanjiyam import queries as q
 from kalanjiyam import database as db
@@ -95,21 +96,27 @@ def ensure_ocr_quota_for_project(project) -> None:
             abort(402, description="Organization/Tenant OCR credits exhausted")
 
 
-def consume_ocr_credit_for_project(project) -> None:
+def _consume_credit(project, org_col, user_col) -> None:
+    """Atomically increment credit usage counters for project's org and creator."""
+    session = q.get_session()
     org = _org_for_project(project)
     if org is not None:
-        org.ocr_credits_used = (org.ocr_credits_used or 0) + 1
-    
-    session = q.get_session()
+        session.execute(
+            update(db.Group)
+            .where(db.Group.id == org.id)
+            .values({org_col.key: func.coalesce(org_col, 0) + 1})
+        )
     if project.creator_id:
-        creator = session.query(db.User).filter_by(id=project.creator_id).first()
-        if creator:
-            creator.ocr_credits_used = (creator.ocr_credits_used or 0) + 1
-            session.add(creator)
-
-    if org is not None:
-        session.add(org)
+        session.execute(
+            update(db.User)
+            .where(db.User.id == project.creator_id)
+            .values({user_col.key: func.coalesce(user_col, 0) + 1})
+        )
     session.commit()
+
+
+def consume_ocr_credit_for_project(project) -> None:
+    _consume_credit(project, db.Group.ocr_credits_used, db.User.ocr_credits_used)
 
 
 from werkzeug.exceptions import HTTPException
@@ -145,20 +152,11 @@ def ensure_translation_quota_for_project(project) -> None:
 
 
 def consume_translation_credit_for_project(project) -> None:
-    org = _org_for_project(project)
-    if org is not None:
-        org.translation_credits_used = (org.translation_credits_used or 0) + 1
-    
-    session = q.get_session()
-    if project.creator_id:
-        creator = session.query(db.User).filter_by(id=project.creator_id).first()
-        if creator:
-            creator.translation_credits_used = (creator.translation_credits_used or 0) + 1
-            session.add(creator)
-
-    if org is not None:
-        session.add(org)
-    session.commit()
+    _consume_credit(
+        project,
+        db.Group.translation_credits_used,
+        db.User.translation_credits_used,
+    )
 
 
 def estimate_docx_pages(doc) -> int:

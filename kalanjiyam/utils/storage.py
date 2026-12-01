@@ -513,7 +513,7 @@ class S3Storage(Storage):
         paginator = self.client.get_paginator("list_objects_v2")
         for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
             for obj in page.get("Contents", []):
-                yield obj["Key"], obj["Size"], mtime
+                yield obj["Key"], obj["Size"], obj["LastModified"].timestamp()
 
     def total_size(self, prefix: str) -> int:
         """Total size in bytes of all objects under `prefix`."""
@@ -826,7 +826,21 @@ class MultiTenantStorage(Storage):
     def list_keys_with_mtime(
         self, prefix: str = ""
     ) -> Iterator[tuple[str, int, float]]:
-        return self._backend_for_key(prefix).list_keys_with_mtime(prefix)
+        if prefix:
+            yield from self._backend_for_key(prefix).list_keys_with_mtime(prefix)
+            return
+        yield from self.default.list_keys_with_mtime("")
+        try:
+            from kalanjiyam import database as db
+            from kalanjiyam import queries as q
+
+            groups = q.get_session().query(db.Group).filter_by(has_custom_storage=True).all()
+            for g in groups:
+                org_storage = get_org_storage(g.slug)
+                if org_storage is not None:
+                    yield from org_storage.list_keys_with_mtime("")
+        except Exception:
+            pass
 
     def delete_prefix(self, prefix: str) -> int:
         return self._backend_for_key(prefix).delete_prefix(prefix)

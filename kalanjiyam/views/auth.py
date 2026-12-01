@@ -168,12 +168,12 @@ class SignupForm(FlaskForm):
     # recaptcha = RecaptchaField()
 
     def validate_username(self, username):
-        user = q.user(username.data)
+        user = q.user(username.data.strip().lower())
         if user:
             raise val.ValidationError(_l("Please use a different username."))
 
     def validate_email(self, email):
-        user = q.user_by_email(email.data)
+        user = q.user_by_email(email.data.strip().lower())
         if user:
             raise val.ValidationError(_l("Please use a different email address."))
 

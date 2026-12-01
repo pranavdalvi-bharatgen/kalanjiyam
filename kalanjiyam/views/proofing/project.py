@@ -562,7 +562,11 @@ def edit(slug):
     # Restrict guests to editing only their own created projects
     if not current_user.is_authenticated:
         fingerprint_id = request.cookies.get("device_fingerprint")
-        if project_.creator_id is not None or project_.fingerprint_id != fingerprint_id:
+        if (
+            project_.creator_id is not None
+            or not project_.fingerprint_id
+            or project_.fingerprint_id != fingerprint_id
+        ):
             abort(403)
 
     form = EditMetadataForm(obj=project_)
@@ -660,7 +664,11 @@ def move_folder(slug):
     # Restrict guests to editing only their own created projects
     if not current_user.is_authenticated:
         fingerprint_id = request.cookies.get("device_fingerprint")
-        if project_.creator_id is not None or project_.fingerprint_id != fingerprint_id:
+        if (
+            project_.creator_id is not None
+            or not project_.fingerprint_id
+            or project_.fingerprint_id != fingerprint_id
+        ):
             abort(403)
 
     target_folder = request.form.get("folder")
@@ -1016,7 +1024,11 @@ def batch_processes(slug):
     # Restrict guests to editing only their own created projects
     if not current_user.is_authenticated:
         fingerprint_id = request.cookies.get("device_fingerprint")
-        if project_.creator_id is not None or project_.fingerprint_id != fingerprint_id:
+        if (
+            project_.creator_id is not None
+            or not project_.fingerprint_id
+            or project_.fingerprint_id != fingerprint_id
+        ):
             abort(403)
 
     return render_template(
@@ -1035,7 +1047,11 @@ def search_operations(slug):
     # Restrict guests to editing only their own created projects
     if not current_user.is_authenticated:
         fingerprint_id = request.cookies.get("device_fingerprint")
-        if project_.creator_id is not None or project_.fingerprint_id != fingerprint_id:
+        if (
+            project_.creator_id is not None
+            or not project_.fingerprint_id
+            or project_.fingerprint_id != fingerprint_id
+        ):
             abort(403)
 
     return render_template(
@@ -1070,12 +1086,19 @@ def delete_project(slug):
     else:
         # Restrict guests to deleting only their own created projects
         fingerprint_id = request.cookies.get("device_fingerprint")
-        if project_.creator_id is not None or project_.fingerprint_id != fingerprint_id:
+        if (
+            project_.creator_id is not None
+            or not project_.fingerprint_id
+            or project_.fingerprint_id != fingerprint_id
+        ):
             abort(403)
 
     form = DeleteProjectForm()
     if form.validate_on_submit():
         if form.slug.data == slug:
+            from kalanjiyam.utils.storage import get_storage, project_prefix
+
+            prefix = project_prefix(slug)
             session = q.get_session()
             from kalanjiyam.models.batch import BatchItem
 
@@ -1091,9 +1114,7 @@ def delete_project(slug):
 
             enqueue_project_removal(deleted_project_id)
 
-            from kalanjiyam.utils.storage import get_storage, project_prefix
-
-            get_storage().delete_prefix(project_prefix(slug))
+            get_storage().delete_prefix(prefix)
 
             flash(_l("Deleted project %(slug)s", slug=slug), "success")
             return redirect(url_for("proofing.index"))
@@ -1756,7 +1777,7 @@ def confirm_changes(slug):
                 LOG.error(
                     f"{__name__}: Page not found for project - {project_.slug}, page : {page_slug}"
                 )
-                return render_template(url_for("proofing.project.replace", slug=slug))
+                return redirect(url_for("proofing.project.replace", slug=slug))
 
             latest = page.revisions[-1]
             current_lines = latest.content.splitlines()

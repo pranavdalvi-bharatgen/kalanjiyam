@@ -1964,6 +1964,8 @@ def preview_enhancement(project_slug, page_slug):
     project_ = q.project(project_slug)
     if not project_:
         abort(404, description=_l("Project not found."))
+    if not q.user_can_view_proofing_project(current_user, project_):
+        abort(403)
 
     profile = request.args.get("enhancement") or request.args.get(
         "profile", "hybrid_binarization"
@@ -2071,6 +2073,8 @@ def replace_page_image(project_slug, page_slug):
     project_ = q.project(project_slug)
     if not project_:
         abort(404, description=_l("Project not found."))
+    if not q.user_can_view_proofing_project(current_user, project_):
+        abort(403)
 
     page_ = q.page(project_.id, page_slug)
     if not page_:
@@ -2084,6 +2088,8 @@ def replace_page_image(project_slug, page_slug):
 
     data = request.get_json(silent=True) or request.form or request.values
     action = data.get("action", "replace")
+    if request.method == "GET" and action != "status":
+        abort(405)
 
     if action == "status":
         has_backup = storage.exists(master_key)

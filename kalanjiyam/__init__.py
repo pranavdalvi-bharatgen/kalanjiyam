@@ -211,7 +211,7 @@ def create_app(config_env: str):
     # Admin functionality is now integrated into the main Flask-Admin interface
 
     # Debug-only routes for local development.
-    if app.debug or config.TESTING:
+    if app.debug or app.testing:
         from kalanjiyam.views.debug import bp as debug_bp
 
         app.register_blueprint(debug_bp, url_prefix="/debug")

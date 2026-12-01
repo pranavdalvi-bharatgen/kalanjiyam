@@ -1335,7 +1335,7 @@ def create_project():
             return _render_create_project()
 
         filename = file.filename
-        if Path(filename).suffix not in (".docx", ".doc"):
+        if Path(filename).suffix.lower() not in (".docx", ".doc"):
             flash(_l("Please upload a Word document (.docx)."), "error")
             return _render_create_project()
 
@@ -2212,7 +2212,7 @@ def docx_translate():
             )
 
         filename = file.filename
-        if Path(filename).suffix not in (".docx", ".doc"):
+        if Path(filename).suffix.lower() not in (".docx", ".doc"):
             flash(_l("Please upload a Word document (.docx)."), "error")
             return render_template(
                 "proofing/docx-translate.html", engines=engines, languages=languages

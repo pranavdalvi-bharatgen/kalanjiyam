@@ -99,7 +99,6 @@ def add_revision(
         .where(db.Page.id == page.id)
         .values(status_id=status_id)
     )
-    session.commit()
 
     # 3. Create the Revision linked to the PageVersion (keep DB lightweight)
     revision_ = db.Revision(

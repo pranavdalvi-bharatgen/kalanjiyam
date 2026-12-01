@@ -70,7 +70,10 @@ def page_image(project_slug, page_slug):
             else:
                 abort(404)
 
-    return storage.serve(key)
+    resp = storage.serve(key)
+    if key.lower().endswith(".svg") and hasattr(resp, "headers"):
+        resp.headers["Content-Security-Policy"] = "sandbox"
+    return resp
 
 
 @bp.route("/static/uploads/<project_slug>/images/<filename>")
@@ -97,7 +100,10 @@ def editor_image(project_slug, filename):
             else:
                 abort(404)
 
-    return storage.serve(key)
+    resp = storage.serve(key)
+    if key.lower().endswith(".svg") and hasattr(resp, "headers"):
+        resp.headers["Content-Security-Policy"] = "sandbox"
+    return resp
 
 
 def _is_api_request():
