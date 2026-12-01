@@ -855,7 +855,7 @@ def test_batch_enhanced_ocr_get_and_post(flask_app, tmp_path):
     with flask_app.app_context():
         session = q.get_session()
         board = session.query(db.Board).first() or db.Board(
-            name="Test Board Batch Enhanced"
+            title="Test Board Batch Enhanced"
         )
         session.add(board)
         session.flush()
@@ -888,6 +888,10 @@ def test_batch_enhanced_ocr_get_and_post(flask_app, tmp_path):
                 patch("kalanjiyam.views.proofing.decorators.current_user") as dec_user,
                 patch("kalanjiyam.views.proofing.project.current_user") as mock_user,
                 patch("kalanjiyam.views.proofing.project.redis_client") as mock_redis,
+                patch(
+                    "kalanjiyam.utils.ocr_client.get_available_engines",
+                    return_value={"status": "ok", "engines": ["dots-ocr", "gemma-ocr"]},
+                ),
                 patch(
                     "kalanjiyam.views.proofing.project.ocr_tasks.run_enhanced_ocr_for_project"
                 ) as mock_run_proj,

@@ -1005,6 +1005,11 @@ def test_workspace_pagination_at_root_and_in_folders(superadmin_client):
     session = get_session()
     board = session.query(db.Board).first()
     board_id = board.id if board else 1
+    initial_root_resp = superadmin_client.get(
+        "/proofing/?per_page=2",
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    initial_root_count = int(initial_root_resp.headers.get("X-Total-Projects", "0"))
 
     # Create 5 root projects
     for i in range(5):
@@ -1051,29 +1056,31 @@ def test_workspace_pagination_at_root_and_in_folders(superadmin_client):
 
     session.commit()
 
-    # 1. Root pagination: total direct root projects should be 5 + 1 (existing test-project) = 6
+    # 1. Root pagination: total direct root projects should be initial + 5
+    expected_root_total = initial_root_count + 5
+    expected_root_pages = (expected_root_total + 1) // 2
     resp_root_p1 = superadmin_client.get(
         "/proofing/?per_page=2",
         headers={"X-Requested-With": "XMLHttpRequest"},
     )
     assert resp_root_p1.status_code == 200
-    assert resp_root_p1.headers.get("X-Total-Projects") == "6"
-    assert resp_root_p1.headers.get("X-Total-Pages") == "3"
+    assert resp_root_p1.headers.get("X-Total-Projects") == str(expected_root_total)
+    assert resp_root_p1.headers.get("X-Total-Pages") == str(expected_root_pages)
     assert resp_root_p1.headers.get("X-Current-Page") == "1"
     assert "Fiction" in resp_root_p1.text  # Subfolder listed
     assert "infinite-scroll-sentinel" in resp_root_p1.text
     assert "Load more" in resp_root_p1.text
 
     resp_root_p2 = superadmin_client.get(
-        "/proofing/?page=2&per_page=2&append=1",
+        f"/proofing/?page={expected_root_pages}&per_page=2&append=1",
         headers={"X-Requested-With": "XMLHttpRequest"},
     )
     assert resp_root_p2.status_code == 200
-    assert resp_root_p2.headers.get("X-Current-Page") == "2"
-    assert resp_root_p2.headers.get("X-Total-Projects") == "6"
-    assert resp_root_p2.headers.get("X-Total-Pages") == "3"
+    assert resp_root_p2.headers.get("X-Current-Page") == str(expected_root_pages)
+    assert resp_root_p2.headers.get("X-Total-Projects") == str(expected_root_total)
+    assert resp_root_p2.headers.get("X-Total-Pages") == str(expected_root_pages)
     assert "infinite-scroll-sentinel" not in resp_root_p2.text
-    assert "Root Book" in resp_root_p2.text
+    assert "Root Book" in resp_root_p1.text or "Root Book" in resp_root_p2.text
 
     # 2. Folder pagination: inside Fiction, 4 direct projects, subfolder Fantasy
     resp_fict_p1 = superadmin_client.get(

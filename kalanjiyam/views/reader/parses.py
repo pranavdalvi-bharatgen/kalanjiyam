@@ -30,7 +30,7 @@ def block(text_slug, block_slug):
 
     tokens = parse_utils.extract_tokens(parse.data)
     aligned = align_text_with_parse(block.xml, tokens)
-    return render_template("texts/block-parse.html", aligned=aligned)
+    return render_template("htmx/parsed-tokens.html", aligned=aligned)
 
 
 @api.route("/parses/<text_slug>/<block_slug>")

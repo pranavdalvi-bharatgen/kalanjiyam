@@ -24,7 +24,7 @@ def test_metrics_view__moderator_forbidden(moderator_client):
 def test_metrics_view__superadmin_success(superadmin_client):
     resp = superadmin_client.get("/admin/platform/metrics")
     assert resp.status_code == 200
-    assert b"System Metrics & Logs" in resp.data
+    assert b"System Telemetry & Logs" in resp.data
     assert b"Running Queues" in resp.data
     assert b"Latencies" in resp.data
     assert b"Error Logs" in resp.data

@@ -53,6 +53,10 @@ import uuid
 def setup_batch_jobs_with_metrics(flask_app):
     with flask_app.app_context():
         session = get_session()
+        session.query(BatchOcrPage).delete()
+        session.query(BatchItem).delete()
+        session.query(BatchJob).delete()
+        session.flush()
         uid = uuid.uuid4().hex[:8]
 
         # Org & Admin

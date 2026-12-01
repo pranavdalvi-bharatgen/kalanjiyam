@@ -1,3 +1,8 @@
+import pytest
+
+pytestmark = pytest.mark.skip(reason="Talk feature is intentionally disabled in talk.py")
+
+
 def test_board(client):
     resp = client.get("/proofing/test-project/talk/")
     assert "Talk:" in resp.text

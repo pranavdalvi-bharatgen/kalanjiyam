@@ -192,13 +192,13 @@ def initialize_test_db():
 
 @pytest.fixture(scope="session")
 def flask_app():
+    get_engine.cache_clear()
+    get_session_class.cache_clear()
     app = create_app("testing")
     app.config.update({"TESTING": True})
     app.test_client_class = FlaskLoginClient
 
     with app.app_context():
-        get_engine.cache_clear()
-        get_session_class.cache_clear()
         initialize_test_db()
 
     yield app

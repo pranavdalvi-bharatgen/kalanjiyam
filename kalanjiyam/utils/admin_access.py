@@ -39,15 +39,21 @@ def can_access_meta_analytics(user=None) -> bool:
     return is_platform_super_admin(user) or is_meta_analyst(user)
 
 
+def _redirect_302(endpoint: str):
+    err = RequestRedirect(url_for(endpoint))
+    err.code = 302
+    raise err
+
+
 def platform_admin_inaccessible():
     """Redirect org admins to their dashboard; redirect meta analysts to meta-analytics; hide platform routes from everyone else."""
     if getattr(current_user, "is_authenticated", False):
         if is_org_scoped_admin():
-            raise RequestRedirect(url_for("org_admin_view.index"))
+            _redirect_302("org_admin_view.index")
         if is_meta_analyst():
             if request.path.rstrip("/").endswith("/reported-issues"):
-                raise RequestRedirect(url_for("meta_analytics_view.reported_issues"))
-            raise RequestRedirect(url_for("meta_analytics_view.index"))
+                _redirect_302("meta_analytics_view.reported_issues")
+            _redirect_302("meta_analytics_view.index")
     abort(404)
 
 

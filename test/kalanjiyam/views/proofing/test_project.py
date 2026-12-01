@@ -196,13 +196,16 @@ def test_download_as_xml__bad_project(client):
     assert resp.status_code == 404
 
 
-def test_stats(moderator_client, rama_client):
+def test_stats(moderator_client, rama_client, client):
     resp = moderator_client.get("/proofing/test-project/stats")
     assert resp.status_code == 200
     assert "Roman characters" in resp.text
 
     resp = rama_client.get("/proofing/test-project/stats")
-    assert resp.status_code == 302
+    assert resp.status_code == 200
+
+    resp = client.get("/proofing/test-project/stats")
+    assert resp.status_code == 200
 
 
 def test_search(rama_client):
@@ -358,10 +361,15 @@ def test_batch_translate_view_engines_list(rama_client):
     from unittest.mock import patch
 
     with patch(
-        "kalanjiyam.views.proofing.project.get_available_translation_engines"
+        "kalanjiyam.utils.translation_engine.build_translation_choices"
     ) as mock_engines:
         mock_engines.return_value = [
-            {"value": "test-engine", "label": "Test Dynamic Engine"}
+            {
+                "value": "test-engine",
+                "label": "Test Dynamic Engine",
+                "is_recommended": False,
+                "is_default": True,
+            }
         ]
         resp = rama_client.get("/proofing/test-project/batch-translate")
         assert resp.status_code == 200

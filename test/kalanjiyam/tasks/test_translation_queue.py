@@ -57,13 +57,12 @@ def test_run_translation_for_project_queue_routing(flask_app):
                 engine="google",
             )
             mock_apply_async.assert_called_once()
-            # It should not have been called with queue parameter (or queue=None)
             args, kwargs = mock_apply_async.call_args
-            assert "queue" not in kwargs or kwargs["queue"] is None
+            assert kwargs.get("queue") == "translation"
 
             mock_apply_async.reset_mock()
 
-            # Run with a specific queue
+            # Run with low_priority (routes to translation queue with PRIORITY_LOW)
             run_translation_for_project(
                 app_env=flask_app.config["KALANJIYAM_ENVIRONMENT"],
                 project=project,
@@ -74,7 +73,10 @@ def test_run_translation_for_project_queue_routing(flask_app):
             )
             mock_apply_async.assert_called_once()
             args, kwargs = mock_apply_async.call_args
-            assert kwargs.get("queue") == "low_priority"
+            from kalanjiyam.tasks import PRIORITY_LOW
+
+            assert kwargs.get("queue") == "translation"
+            assert kwargs.get("priority") == PRIORITY_LOW
 
     finally:
         # Cleanup database entries

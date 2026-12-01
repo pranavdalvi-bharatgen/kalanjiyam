@@ -458,7 +458,7 @@ def test_translate_api_with_masked_numeric_engine(rama_client):
             translated_text="नमस्ते दुनिया",
             source_language="en",
             target_language="hi",
-            engine="indictrans2",
+            engine="indictrans3",
         )
 
         payload = {
@@ -470,21 +470,21 @@ def test_translate_api_with_masked_numeric_engine(rama_client):
                 }
             ]
         }
-        # Pass engine="1" (numeric masked key for indictrans2)
+        # Pass engine="1" (numeric masked key for indictrans3)
         r = rama_client.post(
             "/api/translate/test-project/1/?source_lang=en&target_lang=hi&engine=1",
             json=payload,
         )
         assert r.status_code == 200
-        # Check that translate_text received the canonical engine name "indictrans2"
+        # Check that translate_text received the canonical engine name "indictrans3"
         mock_translate.assert_called_once_with(
-            "Hello world.", "en", "hi", "indictrans2"
+            "Hello world.", "en", "hi", "indictrans3"
         )
 
         # Check version key created is canonical
         pv = (
             session.query(db.PageVersion)
-            .filter_by(page_id=1, version_key="translation:indictrans2:en->hi")
+            .filter_by(page_id=1, version_key="translation:indictrans3:en->hi")
             .first()
         )
         assert pv is not None
@@ -493,43 +493,43 @@ def test_translate_api_with_masked_numeric_engine(rama_client):
 def test_get_version_display_name_translation():
     from kalanjiyam.views.proofing.page import get_version_display_name
 
-    # IndicTrans v2 is mapped to 1
+    # IndicTrans v3 is mapped to 1
     assert (
-        str(get_version_display_name("translation:indictrans2:sa->en"))
+        str(get_version_display_name("translation:indictrans3:sa->en"))
         == "Translation 1 (SA → EN)"
     )
-    # Gemma is mapped to 2
+    # LLM Gemma is mapped to 3
     assert (
-        str(get_version_display_name("translation:gemma:en->hi"))
-        == "Translation 2 (EN → HI)"
+        str(get_version_display_name("translation:llm_gemma:en->hi"))
+        == "Translation 3 (EN → HI)"
     )
-    # Param LC Translate is mapped to 3
+    # Param LC Translate is mapped to 4
     assert (
         str(get_version_display_name("translation:param_lc_translate_ep4:en->ta"))
-        == "Translation 3 (EN → TA)"
-    )
-    # Translation 1B Exp 40 is mapped to 4
-    assert (
-        str(get_version_display_name("translation:translation_1b_exp_40:en->ta"))
         == "Translation 4 (EN → TA)"
     )
-    # Gemma 4 31B is mapped to 9
+    # Legacy unmapped engines display label
+    assert (
+        str(get_version_display_name("translation:indictrans2:sa->en"))
+        == "Translation: Indictrans2 (SA → EN)"
+    )
+    # Gemma 4 31B falls back to label
     assert (
         str(get_version_display_name("translation:gemma_4_31b:en->ta"))
-        == "Translation 9 (EN → TA)"
+        == "Translation: Gemma 4 31B (EN → TA)"
     )
     assert (
         str(get_version_display_name("translation:gemma-4-31b:en->ta"))
-        == "Translation 9 (EN → TA)"
+        == "Translation: Gemma 4 31B (EN → TA)"
     )
-    # Indic-Translate is mapped to 10
+    # Indic-Translate is mapped to 2
     assert (
         str(get_version_display_name("translation:indic_translate:en->ta"))
-        == "Translation 10 (EN → TA)"
+        == "Translation 2 (EN → TA)"
     )
     assert (
         str(get_version_display_name("translation:indic-translate:en->ta"))
-        == "Translation 10 (EN → TA)"
+        == "Translation 2 (EN → TA)"
     )
 
 

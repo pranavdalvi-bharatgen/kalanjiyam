@@ -10,7 +10,11 @@ from kalanjiyam.tasks.s3_batch import run_multi_batch_operation
 
 def test_multi_batch_page_access(rama_client):
     """Test that authenticated users can load the 2-window Multi Batch Processes page."""
-    resp = rama_client.get("/proofing/multi-batch", follow_redirects=True)
+    with patch(
+        "kalanjiyam.utils.ocr_client.get_available_engines",
+        return_value={"engines": ["gemma-ocr"]},
+    ):
+        resp = rama_client.get("/proofing/multi-batch", follow_redirects=True)
     assert resp.status_code == 200
     assert "Multi Batch Processes" in resp.text
     assert "s3_batch Queue" in resp.text

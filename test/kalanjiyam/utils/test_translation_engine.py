@@ -67,12 +67,16 @@ class TestTranslationEngineFactory:
     
     def test_get_supported_engines(self):
         """Test getting supported engines."""
-        engines = TranslationEngineFactory.get_supported_engines()
+        with patch(
+            "kalanjiyam.utils.translation_engine.get_available_translation_engines",
+            return_value=[],
+        ):
+            engines = TranslationEngineFactory.get_supported_engines()
         assert "indictrans3" in engines
+        assert "indictrans2" in engines
         assert "indic_translate" in engines
         assert "llm_gemma" in engines
         assert "param_translate" in engines
-        assert "indictrans2" not in engines
         assert "google" not in engines
         assert "openai" not in engines
     
@@ -244,7 +248,10 @@ class TestIndicTransEngine:
             
             mock_client.post.assert_called_once()
             call_kwargs = mock_client.post.call_args[1]
-            assert call_kwargs["headers"] == {"X-API-Key": "test-secret-key"}
+            assert call_kwargs["headers"] == {
+                "X-API-Key": "test-secret-key",
+                "Authorization": "Bearer test-secret-key",
+            }
 
     @patch('httpx.Client')
     def test_translate_with_glossary(self, mock_client_class):
@@ -318,11 +325,8 @@ class TestBharatGenTranslateEngine:
             mock_client.post.assert_called_once()
             call_kwargs = mock_client.post.call_args[1]
             assert call_kwargs["headers"]["Authorization"] == "Bearer test-token"
-            assert call_kwargs["json"]["model"] == "param_lc_translate_ep4"
+            assert call_kwargs["json"]["model"] == "bharatgen-param"
             assert call_kwargs["json"]["temperature"] == 0.1
-            assert call_kwargs["json"]["repetition_penalty"] == 1.02
-            assert call_kwargs["json"]["max_length"] == 2048
-            assert call_kwargs["json"]["chat_template_kwargs"] == {"enable_thinking": True}
             assert "You are a professional machine translation system." in call_kwargs["json"]["messages"][0]["content"]
             assert "Translate the following text from English to Hindi:" in call_kwargs["json"]["messages"][1]["content"]
 

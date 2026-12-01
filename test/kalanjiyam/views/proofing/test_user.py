@@ -98,6 +98,9 @@ def _create_org_admin(session):
         session.flush()
         user.roles = [role]
         session.commit()
+    elif user.organization is not None:
+        user.organization.name = "Original Org Name"
+        session.commit()
     return user
 
 

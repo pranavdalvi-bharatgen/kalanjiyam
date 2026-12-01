@@ -191,7 +191,7 @@ def test_engine_aliases_map_service_ids():
     assert normalize_service_engine("sanskrit_manuscript") == "tesseract_manuscript"
     assert engine_for_service("gemma_ocr") == "gemma-ocr"
     assert engine_for_service("indic_ocr") == "indic-ocr"
-    assert engine_for_service("chandra") == "chandra"
+    assert engine_for_service("chandra") == "chandra-ocr"
     assert engine_for_service("tesseract_manuscript") == "sanskrit-manuscript"
     assert engine_for_service("dots_ocr") == "dots-ocr"
     assert normalize_engine("1") == "gemma_ocr"

@@ -2151,7 +2151,7 @@ def talk():
     ]
 
     # FIXME: optimize this once we have a higher thread volume.
-    all_threads = [(p, t) for p in projects for t in p.board.threads]
+    all_threads = [(p, t) for p in projects if p.board for t in p.board.threads]
     all_threads.sort(key=lambda x: x[1].updated_at, reverse=True)
 
     return render_template("proofing/talk.html", all_threads=all_threads)
