@@ -1326,8 +1326,16 @@ def create_project():
         import uuid
 
         import redis
+        from flask_wtf.csrf import validate_csrf
+        from wtforms import ValidationError
 
         from kalanjiyam.tasks.translation import run_docx_translation
+
+        if current_app.config.get("WTF_CSRF_ENABLED", True):
+            try:
+                validate_csrf(request.form.get("csrf_token"))
+            except ValidationError:
+                abort(400, description=_l("Invalid CSRF token."))
 
         file = request.files.get("local_file")
         if not file or not file.filename:
@@ -1338,6 +1346,20 @@ def create_project():
         if Path(filename).suffix.lower() not in (".docx", ".doc"):
             flash(_l("Please upload a Word document (.docx)."), "error")
             return _render_create_project()
+
+        file.stream.seek(0, 2)
+        file_size = file.stream.tell()
+        file.stream.seek(0)
+        if current_user.is_authenticated:
+            ensure_storage_quota_for_user(current_user, file_size)
+        else:
+            from kalanjiyam.utils.rate_limit import log_usage_action
+
+            log_usage_action(
+                "create_project",
+                ip_address=request.remote_addr,
+                fingerprint_id=request.cookies.get("device_fingerprint"),
+            )
 
         source_lang = request.form.get("source_lang", "sa")
         target_lang = request.form.get("target_lang", "en")

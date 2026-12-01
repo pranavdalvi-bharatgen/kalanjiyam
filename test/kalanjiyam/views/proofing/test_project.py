@@ -89,7 +89,7 @@ def test_activity_with_revisions(client):
 
 def test_edit__unauth(client):
     resp = client.get("/proofing/test-project/edit")
-    assert resp.status_code == 302
+    assert resp.status_code == 403
 
 
 def test_edit__auth(rama_client):
@@ -343,7 +343,9 @@ def test_admin__has_moderator_role__bad_project(admin_client):
 
 
 def test_batch_ocr(moderator_client):
-    resp = moderator_client.get("/proofing/test-project/batch-ocr")
+    with patch("kalanjiyam.views.proofing.project.redis_client") as mock_redis:
+        mock_redis.get.return_value = None
+        resp = moderator_client.get("/proofing/test-project/batch-ocr")
     assert resp.status_code == 200
 
 

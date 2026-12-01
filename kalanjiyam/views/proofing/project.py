@@ -1096,9 +1096,16 @@ def delete_project(slug):
     form = DeleteProjectForm()
     if form.validate_on_submit():
         if form.slug.data == slug:
+            from kalanjiyam.utils.quotas import adjust_storage_usage
             from kalanjiyam.utils.storage import get_storage, project_prefix
 
+            storage = get_storage()
             prefix = project_prefix(slug)
+            org_id = project_.groups[0].id if project_.groups else None
+            creator_id = project_.creator_id
+            deleted_bytes = (
+                storage.total_size(prefix) if (org_id or creator_id) else 0
+            )
             session = q.get_session()
             from kalanjiyam.models.batch import BatchItem
 
@@ -1114,7 +1121,11 @@ def delete_project(slug):
 
             enqueue_project_removal(deleted_project_id)
 
-            get_storage().delete_prefix(prefix)
+            storage.delete_prefix(prefix)
+            if (org_id or creator_id) and deleted_bytes:
+                adjust_storage_usage(
+                    org_id=org_id, user_id=creator_id, delta_bytes=-deleted_bytes
+                )
 
             flash(_l("Deleted project %(slug)s", slug=slug), "success")
             return redirect(url_for("proofing.index"))

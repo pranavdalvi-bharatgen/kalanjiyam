@@ -1,9 +1,12 @@
+from contextlib import contextmanager
+
 from flask import abort
-from sqlalchemy import func, update
+from sqlalchemy import case, func, update
+from werkzeug.exceptions import HTTPException
 
 from kalanjiyam import queries as q
 from kalanjiyam import database as db
-from kalanjiyam.utils.storage import get_storage, project_prefix
+from kalanjiyam.utils.storage import get_project_org_slug, get_storage, project_prefix
 
 
 def _org_for_user(user):
@@ -19,13 +22,7 @@ def _org_for_project(project):
 
 
 def get_user_storage_used_bytes(user) -> int:
-    session = q.get_session()
-    projects = session.query(db.Project).filter_by(creator_id=user.id).all()
-    storage = get_storage()
-    used = 0
-    for p in projects:
-        used += storage.total_size(project_prefix(p.slug))
-    return used
+    return int(getattr(user, "storage_used_bytes", 0) or 0)
 
 
 def ensure_storage_quota_for_user(user, incoming_bytes: int) -> None:
@@ -40,35 +37,104 @@ def ensure_storage_quota_for_user(user, incoming_bytes: int) -> None:
     if org is not None:
         per_user_storage_limit = org.default_user_storage_limit
 
-    # Calculate user's current storage usage
-    user_storage_used = get_user_storage_used_bytes(user)
-
     if per_user_storage_limit is not None:
+        user_storage_used = get_user_storage_used_bytes(user)
         if user_storage_used + incoming_bytes > per_user_storage_limit:
             abort(402, description="Your personal storage quota has been exceeded")
     
     # Also enforce overall organization/tenant quota (or fallback)
     if org is not None:
         if org.storage_quota_bytes is not None:
-            if org.storage_used_bytes + incoming_bytes > org.storage_quota_bytes:
+            if (org.storage_used_bytes or 0) + incoming_bytes > org.storage_quota_bytes:
                 abort(402, description="Organization/Tenant storage quota has been exceeded")
 
 
-def add_storage_usage_for_project(project_slug: str) -> None:
+def adjust_storage_usage(
+    org_id: int | None = None,
+    user_id: int | None = None,
+    delta_bytes: int = 0,
+) -> None:
+    """Atomically adjust org and/or user ``storage_used_bytes``, clamped at 0."""
+    if not delta_bytes or (org_id is None and user_id is None):
+        return
+    from sqlalchemy import case
+
+    session = q.get_session()
+    for model, row_id in ((db.Group, org_id), (db.User, user_id)):
+        if row_id is None:
+            continue
+        new_val = func.coalesce(model.storage_used_bytes, 0) + delta_bytes
+        session.execute(
+            update(model)
+            .where(model.id == row_id)
+            .values(storage_used_bytes=case((new_val < 0, 0), else_=new_val))
+        )
+    session.commit()
+
+
+def add_storage_usage_for_project(
+    project_slug: str, delta_bytes: int | None = None
+) -> None:
+    """Increment org and creator ``storage_used_bytes`` for a project.
+
+    When *delta_bytes* is provided, updates counters in O(1) without scanning
+    storage. Otherwise scans only *project_slug* (not every project in the org).
+    """
     project = q.project(project_slug)
     if project is None:
         return
     org = _org_for_project(project)
-    if org is None:
+    user_id = project.creator_id
+    if org is None and user_id is None:
         return
+    if delta_bytes is None:
+        storage = get_storage()
+        org_slug = org.slug if org is not None else get_project_org_slug(project)
+        delta_bytes = storage.total_size(
+            project_prefix(project_slug, org_slug=org_slug)
+        )
+    adjust_storage_usage(
+        org_id=org.id if org is not None else None,
+        user_id=user_id,
+        delta_bytes=delta_bytes,
+    )
+
+
+def reconcile_user_storage_usage(user_id: int) -> int:
+    """Recompute a user's ``storage_used_bytes`` from storage."""
+    session = q.get_session()
+    user = session.query(db.User).filter_by(id=user_id).first()
+    if user is None:
+        return 0
+    projects = session.query(db.Project).filter_by(creator_id=user_id).all()
+    storage = get_storage()
+    used = 0
+    for p in projects:
+        used += storage.total_size(
+            project_prefix(p.slug, org_slug=get_project_org_slug(p))
+        )
+    user.storage_used_bytes = used
+    session.add(user)
+    session.commit()
+    return used
+
+
+def reconcile_org_storage_usage(org_id: int) -> int:
+    """Recompute an organization's ``storage_used_bytes`` from storage."""
+    session = q.get_session()
+    org = q.group(org_id)
+    if org is None:
+        return 0
     storage = get_storage()
     used = 0
     for org_project in org.projects:
-        used += storage.total_size(project_prefix(org_project.slug))
+        used += storage.total_size(
+            project_prefix(org_project.slug, org_slug=org.slug)
+        )
     org.storage_used_bytes = used
-    session = q.get_session()
     session.add(org)
     session.commit()
+    return used
 
 
 def ensure_ocr_quota_for_project(project) -> None:
@@ -119,7 +185,182 @@ def consume_ocr_credit_for_project(project) -> None:
     _consume_credit(project, db.Group.ocr_credits_used, db.User.ocr_credits_used)
 
 
-from werkzeug.exceptions import HTTPException
+def _reserve_and_refund_args(
+    project,
+    org_col,
+    user_col,
+    org_limit_attr: str,
+    user_limit_attr: str,
+    org_msg: str,
+    user_msg: str,
+):
+    session = q.get_session()
+    creator = (
+        session.query(db.User).filter_by(id=project.creator_id).first()
+        if project.creator_id
+        else None
+    )
+    user_org = _org_for_user(creator) if creator else None
+    user_limit = getattr(user_org, user_limit_attr, None) if user_org else None
+    project_org = _org_for_project(project)
+    org_limit = getattr(project_org, org_limit_attr, None) if project_org else None
+    return (
+        project_org.id if project_org is not None else None,
+        creator.id if creator is not None else None,
+        org_col,
+        user_col,
+        org_limit,
+        user_limit,
+        org_msg,
+        user_msg,
+    )
+
+
+def _refund_credit(
+    org_id: int | None,
+    user_id: int | None,
+    org_col,
+    user_col,
+    amount: int = 1,
+) -> None:
+    session = q.get_session()
+    if user_id is not None:
+        new_u = func.coalesce(user_col, 0) - amount
+        session.execute(
+            update(db.User)
+            .where(db.User.id == user_id)
+            .values({user_col.key: case((new_u < 0, 0), else_=new_u)})
+        )
+    if org_id is not None:
+        new_o = func.coalesce(org_col, 0) - amount
+        session.execute(
+            update(db.Group)
+            .where(db.Group.id == org_id)
+            .values({org_col.key: case((new_o < 0, 0), else_=new_o)})
+        )
+    session.commit()
+
+
+def refund_translation_credit(project) -> None:
+    """Refund 1 translation credit for *project* when translation fails without raising."""
+    args = _reserve_and_refund_args(
+        project,
+        db.Group.translation_credits_used,
+        db.User.translation_credits_used,
+        "translation_credit_limit",
+        "default_user_translation_limit",
+        "",
+        "",
+    )
+    _refund_credit(args[0], args[1], args[2], args[3], amount=1)
+
+
+@contextmanager
+def _reserved_credit(
+    org_id: int | None,
+    user_id: int | None,
+    org_col,
+    user_col,
+    org_limit: int | None,
+    user_limit: int | None,
+    org_msg: str,
+    user_msg: str,
+    amount: int = 1,
+):
+    """Atomically reserve *amount* credits before work and refund on exception."""
+    session = q.get_session()
+    if user_id is not None:
+        stmt = update(db.User).where(db.User.id == user_id)
+        if user_limit is not None:
+            stmt = stmt.where(func.coalesce(user_col, 0) + amount <= user_limit)
+        res = session.execute(
+            stmt.values({user_col.key: func.coalesce(user_col, 0) + amount}),
+            execution_options={"synchronize_session": False},
+        )
+        if res.rowcount == 0:
+            session.rollback()
+            raise PaymentRequired(description=user_msg)
+
+    if org_id is not None:
+        stmt = update(db.Group).where(db.Group.id == org_id)
+        if org_limit is not None:
+            stmt = stmt.where(func.coalesce(org_col, 0) + amount <= org_limit)
+        res = session.execute(
+            stmt.values({org_col.key: func.coalesce(org_col, 0) + amount}),
+            execution_options={"synchronize_session": False},
+        )
+        if res.rowcount == 0:
+            session.rollback()
+            raise PaymentRequired(description=org_msg)
+
+    session.commit()
+    try:
+        yield
+    except Exception:
+        try:
+            _refund_credit(org_id, user_id, org_col, user_col, amount=amount)
+        except Exception:
+            session.rollback()
+        raise
+
+
+def reserved_ocr_credit(project):
+    """Context manager that atomically reserves 1 OCR credit for *project*."""
+    return _reserved_credit(
+        *_reserve_and_refund_args(
+            project,
+            db.Group.ocr_credits_used,
+            db.User.ocr_credits_used,
+            "ocr_credit_limit",
+            "default_user_ocr_limit",
+            "Organization/Tenant OCR credits exhausted",
+            "Your personal OCR credit limit has been exhausted",
+        )
+    )
+
+
+def reserved_translation_credit(project):
+    """Context manager that atomically reserves 1 translation credit for *project*."""
+    return _reserved_credit(
+        *_reserve_and_refund_args(
+            project,
+            db.Group.translation_credits_used,
+            db.User.translation_credits_used,
+            "translation_credit_limit",
+            "default_user_translation_limit",
+            "Organization/Tenant Translation credits exhausted",
+            "Your personal Translation credit limit has been exhausted",
+        )
+    )
+
+
+@contextmanager
+def reserved_user_translation_credits(user, required_credits: int = 1):
+    """Context manager that atomically reserves *required_credits* for *user* and their org."""
+    if not user or not user.is_authenticated:
+        yield
+        return
+    session = q.get_session()
+    db_user = session.query(db.User).filter_by(id=user.id).first()
+    if not db_user:
+        yield
+        return
+    org = _org_for_user(db_user)
+    user_limit = org.default_user_translation_limit if org is not None else None
+    org_limit = org.translation_credit_limit if org is not None else None
+    with _reserved_credit(
+        org.id if org is not None else None,
+        db_user.id,
+        db.Group.translation_credits_used,
+        db.User.translation_credits_used,
+        org_limit,
+        user_limit,
+        f"Organization/Tenant Translation credits exhausted (requires {required_credits} credits)",
+        f"Your personal Translation credit limit has been exhausted (requires {required_credits} credits)",
+        amount=required_credits,
+    ):
+        yield
+
 
 class PaymentRequired(HTTPException):
     code = 402
@@ -243,17 +484,32 @@ def consume_translation_credits_for_user(user, credits: int) -> None:
         return
 
     session = q.get_session()
-    user = session.query(db.User).filter_by(id=user.id).first()
-    if not user:
+    db_user = session.query(db.User).filter_by(id=user.id).first()
+    if not db_user:
         return
 
-    org = _org_for_user(user)
+    org = _org_for_user(db_user)
     if org is not None:
-        org.translation_credits_used = (org.translation_credits_used or 0) + credits
-        session.add(org)
-
-    user.translation_credits_used = (user.translation_credits_used or 0) + credits
-    session.add(user)
+        session.execute(
+            update(db.Group)
+            .where(db.Group.id == org.id)
+            .values(
+                translation_credits_used=func.coalesce(
+                    db.Group.translation_credits_used, 0
+                )
+                + credits
+            )
+        )
+    session.execute(
+        update(db.User)
+        .where(db.User.id == db_user.id)
+        .values(
+            translation_credits_used=func.coalesce(
+                db.User.translation_credits_used, 0
+            )
+            + credits
+        )
+    )
     session.commit()
 
 

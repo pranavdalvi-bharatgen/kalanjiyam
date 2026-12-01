@@ -3,7 +3,7 @@
 from datetime import datetime
 import hashlib
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, String
 from sqlalchemy import Text as Text_
 from sqlalchemy.orm import relationship
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -53,6 +53,9 @@ class User(KalanjiyamUserMixin, Base):
 
     #: Number of translation credits used by this user.
     translation_credits_used = Column(Integer, nullable=False, default=0)
+
+    #: Cached storage usage in bytes for this user's projects.
+    storage_used_bytes = Column(BigInteger, nullable=False, default=0)
 
     #: All roles available for this user.
     roles = relationship("Role", secondary="user_roles")

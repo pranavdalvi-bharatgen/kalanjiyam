@@ -199,8 +199,7 @@ def test_ocr_same_engine_skips_and_new_engine_runs(flask_app, tmp_path):
         )
 
         with patch("kalanjiyam.tasks.ocr.get_page_image_filepath", return_value=dummy_img), \
-             patch("kalanjiyam.tasks.ocr.ensure_ocr_quota_for_project"), \
-             patch("kalanjiyam.tasks.ocr.consume_ocr_credit_for_project") as mock_consume_credit, \
+             patch("kalanjiyam.tasks.ocr.reserved_ocr_credit") as mock_consume_credit, \
              patch("kalanjiyam.utils.ocr_runner.run_ocr", return_value=mock_resp_google) as mock_run_ocr:
 
             # 1. First run with Google engine: runs OCR and consumes quota
@@ -226,8 +225,7 @@ def test_ocr_same_engine_skips_and_new_engine_runs(flask_app, tmp_path):
 
         # 2. Second run with SAME engine (Google): skips OCR API and quota
         with patch("kalanjiyam.tasks.ocr.get_page_image_filepath", return_value=dummy_img), \
-             patch("kalanjiyam.tasks.ocr.ensure_ocr_quota_for_project"), \
-             patch("kalanjiyam.tasks.ocr.consume_ocr_credit_for_project") as mock_consume_credit, \
+             patch("kalanjiyam.tasks.ocr.reserved_ocr_credit") as mock_consume_credit, \
              patch("kalanjiyam.utils.ocr_runner.run_ocr") as mock_run_ocr:
 
             rev2_id = _run_ocr_for_page_inner(
@@ -243,8 +241,7 @@ def test_ocr_same_engine_skips_and_new_engine_runs(flask_app, tmp_path):
 
         # 3. Third run with NEW engine (Surya): runs OCR API and creates new version track
         with patch("kalanjiyam.tasks.ocr.get_page_image_filepath", return_value=dummy_img), \
-             patch("kalanjiyam.tasks.ocr.ensure_ocr_quota_for_project"), \
-             patch("kalanjiyam.tasks.ocr.consume_ocr_credit_for_project") as mock_consume_credit, \
+             patch("kalanjiyam.tasks.ocr.reserved_ocr_credit") as mock_consume_credit, \
              patch("kalanjiyam.utils.ocr_runner.run_ocr", return_value=mock_resp_surya) as mock_run_ocr:
 
             rev3_id = _run_ocr_for_page_inner(
@@ -268,8 +265,7 @@ def test_ocr_same_engine_skips_and_new_engine_runs(flask_app, tmp_path):
 
         # 4. Fourth run with force=True on Google: re-runs OCR API
         with patch("kalanjiyam.tasks.ocr.get_page_image_filepath", return_value=dummy_img), \
-             patch("kalanjiyam.tasks.ocr.ensure_ocr_quota_for_project"), \
-             patch("kalanjiyam.tasks.ocr.consume_ocr_credit_for_project") as mock_consume_credit, \
+             patch("kalanjiyam.tasks.ocr.reserved_ocr_credit") as mock_consume_credit, \
              patch("kalanjiyam.utils.ocr_runner.run_ocr", return_value=mock_resp_google) as mock_run_ocr:
 
             rev4_id = _run_ocr_for_page_inner(
@@ -331,8 +327,7 @@ def test_enhanced_ocr_same_engine_profile_skips(flask_app, tmp_path):
         )
 
         with patch("kalanjiyam.tasks.ocr.get_page_image_filepath", return_value=dummy_img), \
-             patch("kalanjiyam.tasks.ocr.ensure_ocr_quota_for_project"), \
-             patch("kalanjiyam.tasks.ocr.consume_ocr_credit_for_project") as mock_consume_credit, \
+             patch("kalanjiyam.tasks.ocr.reserved_ocr_credit") as mock_consume_credit, \
              patch("kalanjiyam.utils.enhanced_ocr.run_enhanced_ocr", return_value=mock_resp_dots) as mock_run_enh:
 
             # 1. First run with dots_ocr & document_cleanup
@@ -352,8 +347,7 @@ def test_enhanced_ocr_same_engine_profile_skips(flask_app, tmp_path):
 
         # 2. Second run with same engine & profile: should skip run_enhanced_ocr
         with patch("kalanjiyam.tasks.ocr.get_page_image_filepath", return_value=dummy_img), \
-             patch("kalanjiyam.tasks.ocr.ensure_ocr_quota_for_project"), \
-             patch("kalanjiyam.tasks.ocr.consume_ocr_credit_for_project") as mock_consume_credit, \
+             patch("kalanjiyam.tasks.ocr.reserved_ocr_credit") as mock_consume_credit, \
              patch("kalanjiyam.utils.enhanced_ocr.run_enhanced_ocr") as mock_run_enh:
 
             res2 = _run_enhanced_ocr_for_page_inner(
@@ -435,8 +429,7 @@ def test_run_enhanced_ocr_for_project_creates_batch_job_and_updates_metrics(flas
             b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc`\x00\x00\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
         )
         with patch("kalanjiyam.tasks.ocr.get_page_image_filepath", return_value=dummy_img), \
-             patch("kalanjiyam.tasks.ocr.ensure_ocr_quota_for_project"), \
-             patch("kalanjiyam.tasks.ocr.consume_ocr_credit_for_project"), \
+             patch("kalanjiyam.tasks.ocr.reserved_ocr_credit"), \
              patch("kalanjiyam.utils.enhanced_ocr.run_enhanced_ocr", return_value=mock_resp_dots):
 
             _run_enhanced_ocr_for_page_inner(

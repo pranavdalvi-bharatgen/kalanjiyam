@@ -5,7 +5,7 @@ from sqlalchemy.engine import Engine
 import kalanjiyam.database as db
 from kalanjiyam import create_app
 from kalanjiyam.consts import BOT_USERNAME, TEXT_CATEGORIES
-from kalanjiyam.queries import get_engine, get_session
+from kalanjiyam.queries import get_engine, get_session, get_session_class
 from kalanjiyam.seed.lookup import page_status as page_status_seeding
 from kalanjiyam.seed.lookup import role as role_seeding
 
@@ -197,6 +197,8 @@ def flask_app():
     app.test_client_class = FlaskLoginClient
 
     with app.app_context():
+        get_engine.cache_clear()
+        get_session_class.cache_clear()
         initialize_test_db()
 
     yield app

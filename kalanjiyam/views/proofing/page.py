@@ -38,11 +38,9 @@ from kalanjiyam.utils.ocr_persist import ocr_response_to_api_dict
 from kalanjiyam.utils.page_document import PageDocument, document_for_revision
 from kalanjiyam.utils.quotas import (
     add_storage_usage_for_project,
-    consume_ocr_credit_for_project,
-    consume_translation_credit_for_project,
-    ensure_ocr_quota_for_project,
     ensure_storage_quota_for_user,
-    ensure_translation_quota_for_project,
+    reserved_ocr_credit,
+    reserved_translation_credit,
 )
 from kalanjiyam.utils.revisions import EditError, add_revision, parse_document_field
 from kalanjiyam.utils.translation_engine import (
@@ -1345,9 +1343,8 @@ def ocr(project_slug, page_slug):
     image_path = get_page_image_filepath(project_slug, page_slug)
 
     try:
-        ensure_ocr_quota_for_project(project_)
-        ocr_response = run_ocr(image_path, engine_name=engine, language=language)
-        consume_ocr_credit_for_project(project_)
+        with reserved_ocr_credit(project_):
+            ocr_response = run_ocr(image_path, engine_name=engine, language=language)
 
         # Extract visual elements if blocks are returned
         if ocr_response.blocks and image_path:
@@ -1745,17 +1742,16 @@ def enhanced_ocr(project_slug, page_slug):
         abort(404, description=_l("Page source image not found."))
 
     try:
-        ensure_ocr_quota_for_project(project_)
-        ocr_response = run_enhanced_ocr(
-            image_path,
-            engine_name=engine,
-            profile=profile,
-            language=language,
-            line_segmentation=line_segmentation,
-            upscale=upscale,
-            upscale_factor=upscale_factor,
-        )
-        consume_ocr_credit_for_project(project_)
+        with reserved_ocr_credit(project_):
+            ocr_response = run_enhanced_ocr(
+                image_path,
+                engine_name=engine,
+                profile=profile,
+                language=language,
+                line_segmentation=line_segmentation,
+                upscale=upscale,
+                upscale_factor=upscale_factor,
+            )
 
         # Extract visual elements if blocks are returned
         if ocr_response.blocks and image_path:
@@ -2558,21 +2554,19 @@ def translate(project_slug, page_slug):
             if not has_content:
                 abort(400, description=_l("No content to translate"))
 
-            ensure_translation_quota_for_project(project_)
-
-            if blocks:
-                _translate_blocks(
-                    blocks, source_lang, target_lang, engine, glossary=glossary
-                )
-            elif "content" in doc_data:
-                content = doc_data["content"]
-                if content and content.strip():
-                    doc_data["content"] = _translate_html_content(
-                        content, source_lang, target_lang, engine, glossary=glossary
+            with reserved_translation_credit(project_):
+                if blocks:
+                    _translate_blocks(
+                        blocks, source_lang, target_lang, engine, glossary=glossary
                     )
+                elif "content" in doc_data:
+                    content = doc_data["content"]
+                    if content and content.strip():
+                        doc_data["content"] = _translate_html_content(
+                            content, source_lang, target_lang, engine, glossary=glossary
+                        )
 
             if has_content:
-                consume_translation_credit_for_project(project_)
 
                 # Create PageVersion and Revision
                 version_key = f"translation:{engine}:{source_lang}->{target_lang}"
@@ -2777,11 +2771,10 @@ def translate(project_slug, page_slug):
             return existing_translation.content
 
         # Perform translation preserving HTML tags
-        ensure_translation_quota_for_project(project_)
-        translated_text = _translate_html_content(
-            revision.content, source_lang, target_lang, engine, glossary=glossary
-        )
-        consume_translation_credit_for_project(project_)
+        with reserved_translation_credit(project_):
+            translated_text = _translate_html_content(
+                revision.content, source_lang, target_lang, engine, glossary=glossary
+            )
 
         # Save translation to database
         from kalanjiyam import consts
@@ -2903,7 +2896,7 @@ def upload_image(project_slug, page_slug):
         from kalanjiyam.utils.storage import editor_image_key, get_storage
 
         get_storage().save(editor_image_key(project_slug, unique_filename), file.stream)
-        add_storage_usage_for_project(project_slug)
+        add_storage_usage_for_project(project_slug, delta_bytes=file_size)
 
         # Generate URL for the image
         # Use the site blueprint to serve images

@@ -170,7 +170,7 @@ def user_can_view_proofing_project(user, project: db.Project) -> bool:
     if getattr(project, "folder", None):
         from kalanjiyam.utils import project_utils
 
-        org_id = user_organization_id(user)
+        org_id = project.groups[0].id if getattr(project, "groups", None) else user_organization_id(user)
         if not project_utils.user_can_access_folder(
             user, project.folder, org_id
         ):
@@ -232,7 +232,7 @@ def accessible_proofing_projects_query(
                 ]
                 for af in allowed_folders:
                     folder_conds.append(db.Project.folder == af)
-                    folder_conds.append(db.Project.folder.like(f"{_esc(af)}/%"))
+                    folder_conds.append(db.Project.folder.like(f"{_esc(af)}/%", escape="\\"))
                 return q.filter(or_(*folder_conds))
         return q
 

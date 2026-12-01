@@ -221,9 +221,11 @@ def save_crop_to_storage(
 
             # Update storage usage log
             try:
-                from kalanjiyam.utils.storage import add_storage_usage_for_project
+                from kalanjiyam.utils.quotas import add_storage_usage_for_project
 
-                add_storage_usage_for_project(project_slug)
+                add_storage_usage_for_project(
+                    project_slug, delta_bytes=img_byte_arr.getbuffer().nbytes
+                )
             except Exception:
                 pass
 

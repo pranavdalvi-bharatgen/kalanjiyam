@@ -181,3 +181,71 @@ def test_docx_translation_quota_and_estimation(client):
         session.delete(org)
         session.commit()
 
+
+def test_reserved_translation_credit_and_refund(client):
+    from kalanjiyam.utils.quotas import reserved_translation_credit
+
+    session = get_session()
+    org = db.Group(
+        name="Reserve Org",
+        slug="reserve-org",
+        translation_credit_limit=2,
+        translation_credits_used=1,
+        default_user_translation_limit=5,
+    )
+    session.add(org)
+    session.flush()
+
+    user = db.User(
+        username="reserve-user",
+        email="reserve-user@siddhasagaram.in",
+        organization_id=org.id,
+        translation_credits_used=0,
+    )
+    user.set_password("reserve-password")
+    session.add(user)
+    session.flush()
+
+    board = db.Board(title="Reserve Board")
+    session.add(board)
+    session.flush()
+
+    project = db.Project(
+        slug="reserve-project",
+        display_title="Reserve Project",
+        creator_id=user.id,
+        board_id=board.id,
+    )
+    project.groups.append(org)
+    session.add(project)
+    session.commit()
+
+    try:
+        # Failure inside context refunds the reserved credit
+        with pytest.raises(RuntimeError):
+            with reserved_translation_credit(project):
+                session.refresh(org)
+                session.refresh(user)
+                assert org.translation_credits_used == 2
+                assert user.translation_credits_used == 1
+                raise RuntimeError("boom")
+
+        session.refresh(org)
+        session.refresh(user)
+        assert org.translation_credits_used == 1
+        assert user.translation_credits_used == 0
+
+        # Success keeps the reserved credit, and a second attempt hits 402
+        with reserved_translation_credit(project):
+            pass
+        with pytest.raises(HTTPException) as exc_info:
+            with reserved_translation_credit(project):
+                pass
+        assert exc_info.value.code == 402
+    finally:
+        session.delete(project)
+        session.delete(board)
+        session.delete(user)
+        session.delete(org)
+        session.commit()
+

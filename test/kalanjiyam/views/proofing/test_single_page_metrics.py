@@ -130,8 +130,7 @@ def test_single_page_ocr_route_records_all_metrics(flask_app):
             # Call the OCR API route
             with patch("kalanjiyam.views.proofing.page.get_page_image_filepath", return_value=None), \
                  patch("kalanjiyam.utils.ocr_runner.run_ocr", return_value=mock_ocr_resp), \
-                 patch("kalanjiyam.utils.quotas.ensure_ocr_quota_for_project"), \
-                 patch("kalanjiyam.utils.quotas.consume_ocr_credit_for_project"), \
+                 patch("kalanjiyam.views.proofing.page.reserved_ocr_credit"), \
                  patch("kalanjiyam.views.proofing.page.q.user_can_view_proofing_project", return_value=True), \
                  patch("kalanjiyam.views.proofing.decorators.current_user") as dec_user, \
                  patch("kalanjiyam.views.proofing.page.current_user") as mock_user:

@@ -10,7 +10,10 @@ from kalanjiyam import database as db
 from kalanjiyam import queries as q
 from kalanjiyam.tasks import app
 from kalanjiyam.utils.translation_engine import translate_text, segment_text_for_translation
-from kalanjiyam.utils.quotas import ensure_translation_quota_for_project, consume_translation_credit_for_project
+from kalanjiyam.utils.quotas import (
+    refund_translation_credit,
+    reserved_translation_credit,
+)
 from config import create_config_only_app
 
 LOG = logging.getLogger(__name__)
@@ -126,69 +129,71 @@ def _run_translation_for_page_inner(
                 LOG.warning(f"Error recording UI batch translation metrics for existing translation: {metric_err}")
             return existing_translation.id
 
-        ensure_translation_quota_for_project(project)
+        with reserved_translation_credit(project):
+            # Check if the revision to translate is in blocks format to preserve page structure
+            translated_content = ""
+            document_payload = None
+            content_format = "plain"
+            translation_failed = False
 
-        # Check if the revision to translate is in blocks format to preserve page structure
-        translated_content = ""
-        document_payload = None
-        content_format = "plain"
-        translation_failed = False
+            from kalanjiyam.utils.document_storage import load_revision_document
 
-        from kalanjiyam.utils.document_storage import load_revision_document
-
-        rev_doc = load_revision_document(revision)
-        if revision.content_format == "blocks" and rev_doc:
-            import copy
-            doc_data = copy.deepcopy(rev_doc)
-            blocks = doc_data.get("blocks", [])
-            
-            if blocks:
-                try:
-                    from kalanjiyam.views.proofing.page import _translate_blocks
-                    _translate_blocks(blocks, source_lang, target_lang, engine, glossary=glossary)
-                except Exception as e:
-                    LOG.error(f"Structured translation failed: {e}")
-                    translation_failed = True
+            rev_doc = load_revision_document(revision)
+            if revision.content_format == "blocks" and rev_doc:
+                import copy
+                doc_data = copy.deepcopy(rev_doc)
+                blocks = doc_data.get("blocks", [])
                 
-            if not translation_failed:
-                from kalanjiyam.utils.page_document import PageDocument
-                try:
-                    translated_content = PageDocument.from_dict(doc_data).to_plain_text()
-                except Exception as e:
-                    LOG.error(f"Failed to generate plain text from translated document: {e}")
-                    translated_content = ""
-                content_format = "blocks"
-                document_payload = doc_data
-        else:
-            # Segment text for translation
-            text_segments = segment_text_for_translation(revision.content, max_length=1000)
-            
-            # Translate each segment
-            translated_segments = []
-            
-            for segment in text_segments:
-                if segment.strip():
+                if blocks:
                     try:
-                        translation_response = translate_text(
-                            segment, 
-                            source_lang, 
-                            target_lang, 
-                            engine,
-                            glossary=glossary
-                        )
-                        translated_segments.append(translation_response.translated_text)
+                        from kalanjiyam.views.proofing.page import _translate_blocks
+                        _translate_blocks(blocks, source_lang, target_lang, engine, glossary=glossary)
                     except Exception as e:
-                        LOG.error(f"Translation failed for segment: {e}")
+                        LOG.error(f"Structured translation failed: {e}")
                         translation_failed = True
-                        break  # Stop translation if any segment fails
-                else:
-                    translated_segments.append(segment)
+                    
+                if not translation_failed:
+                    from kalanjiyam.utils.page_document import PageDocument
+                    try:
+                        translated_content = PageDocument.from_dict(doc_data).to_plain_text()
+                    except Exception as e:
+                        LOG.error(f"Failed to generate plain text from translated document: {e}")
+                        translated_content = ""
+                    content_format = "blocks"
+                    document_payload = doc_data
+            else:
+                # Segment text for translation
+                text_segments = segment_text_for_translation(revision.content, max_length=1000)
+                
+                # Translate each segment
+                translated_segments = []
+                
+                for segment in text_segments:
+                    if segment.strip():
+                        try:
+                            translation_response = translate_text(
+                                segment, 
+                                source_lang, 
+                                target_lang, 
+                                engine,
+                                glossary=glossary
+                            )
+                            translated_segments.append(translation_response.translated_text)
+                        except Exception as e:
+                            LOG.error(f"Translation failed for segment: {e}")
+                            translation_failed = True
+                            break  # Stop translation if any segment fails
+                    else:
+                        translated_segments.append(segment)
 
-            if not translation_failed:
-                # Combine translated segments
-                translated_content = '\n\n'.join(translated_segments)
-                content_format = "plain"
-                document_payload = None
+                if not translation_failed:
+                    # Combine translated segments
+                    translated_content = '\n\n'.join(translated_segments)
+                    content_format = "plain"
+                    document_payload = None
+
+            if translation_failed:
+                refund_translation_credit(project)
 
         # Only create translation record if translation was successful
         if not translation_failed:
@@ -229,7 +234,6 @@ def _run_translation_for_page_inner(
                 version_key=version_key,
             )
 
-            consume_translation_credit_for_project(project)
             session.commit()
 
             # Record UI Batch Translation metrics in BatchItem / BatchOcrPage
@@ -519,8 +523,7 @@ def run_docx_translation(
     from kalanjiyam.utils.translation_engine import translate_text
     from kalanjiyam.utils.quotas import (
         estimate_docx_pages,
-        ensure_translation_quota_for_user,
-        consume_translation_credits_for_user,
+        reserved_user_translation_credits,
     )
 
     flask_app = create_config_only_app(app_env)
@@ -547,8 +550,6 @@ def run_docx_translation(
             creator = session.query(db.User).filter_by(id=creator_id).first()
 
         estimated_pages = estimate_docx_pages(doc)
-        if creator:
-            ensure_translation_quota_for_user(creator, estimated_pages)
 
         # Save original DOCX data to database if enabled in config
         save_docx_data_enabled = (
@@ -658,56 +659,53 @@ def run_docx_translation(
         total = len(paragraphs_to_translate)
 
         # Set initial progress
-        self.update_state(
-            state='PROGRESS',
-            meta={
-                'current': 0,
-                'total': total,
-                'percent': 0
-            }
-        )
-
-        for idx, p in enumerate(paragraphs_to_translate):
-            translate_paragraph_in_place(p, source_lang, target_lang, engine, glossary=glossary)
-            current_count = idx + 1
+        with reserved_user_translation_credits(creator, estimated_pages):
             self.update_state(
                 state='PROGRESS',
                 meta={
-                    'current': current_count,
+                    'current': 0,
                     'total': total,
-                    'percent': int(100 * current_count / total) if total > 0 else 0
+                    'percent': 0
                 }
             )
 
-        with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
-            tmp_path = Path(tmp.name)
-        try:
-            doc.save(str(tmp_path))
-            storage.save(trans_key, tmp_path)
-            
-            # Record metrics and delete uploaded source DOCX after standalone translation finishes
-            upload_size_bytes = storage.size(upload_key) if storage.exists(upload_key) else 0
-            from kalanjiyam.utils.metrics import record_metric
-            record_metric(
-                category="docx_translation",
-                name="docx_translated_and_deleted",
-                user_id=creator_id,
-                status="SUCCESS",
-                details={
-                    "docx_id": docx_id,
-                    "source_file_size_bytes": upload_size_bytes,
-                    "estimated_pages": estimated_pages,
-                },
-            )
-            if upload_key and storage.exists(upload_key):
-                storage.delete(upload_key)
+            for idx, p in enumerate(paragraphs_to_translate):
+                translate_paragraph_in_place(p, source_lang, target_lang, engine, glossary=glossary)
+                current_count = idx + 1
+                self.update_state(
+                    state='PROGRESS',
+                    meta={
+                        'current': current_count,
+                        'total': total,
+                        'percent': int(100 * current_count / total) if total > 0 else 0
+                    }
+                )
 
-            # Consume credits after saving successfully
-            if creator:
-                consume_translation_credits_for_user(creator, estimated_pages)
-        finally:
-            if tmp_path.exists():
-                tmp_path.unlink()
+            with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
+                tmp_path = Path(tmp.name)
+            try:
+                doc.save(str(tmp_path))
+                storage.save(trans_key, tmp_path)
+
+                # Record metrics and delete uploaded source DOCX after standalone translation finishes
+                upload_size_bytes = storage.size(upload_key) if storage.exists(upload_key) else 0
+                from kalanjiyam.utils.metrics import record_metric
+                record_metric(
+                    category="docx_translation",
+                    name="docx_translated_and_deleted",
+                    user_id=creator_id,
+                    status="SUCCESS",
+                    details={
+                        "docx_id": docx_id,
+                        "source_file_size_bytes": upload_size_bytes,
+                        "estimated_pages": estimated_pages,
+                    },
+                )
+                if upload_key and storage.exists(upload_key):
+                    storage.delete(upload_key)
+            finally:
+                if tmp_path.exists():
+                    tmp_path.unlink()
 
         return {
             'status': 'SUCCESS',

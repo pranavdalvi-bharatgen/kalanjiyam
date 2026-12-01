@@ -413,6 +413,7 @@ class S3Storage(Storage):
         region: str | None = None,
         public_endpoint_url: str | None = None,
         cache_dir: Path | str | None = None,
+        max_cache_bytes: int = 1024 * 1024 * 1024,
     ):
         self.bucket = bucket
         self.endpoint_url = endpoint_url
@@ -426,6 +427,7 @@ class S3Storage(Storage):
         self.cache_dir = Path(
             cache_dir or Path(tempfile.gettempdir()) / "kalanjiyam-storage-cache"
         )
+        self.max_cache_bytes = max_cache_bytes
         self._client = None
 
     @property
@@ -555,12 +557,49 @@ class S3Storage(Storage):
             tmp.replace(cached)
         finally:
             tmp.unlink(missing_ok=True)
+        self._prune_cache_if_needed(keep=cached)
         return cached
 
-    def presigned_url(self, key: str, expires_in: int = 3600) -> str:
+    def _prune_cache_if_needed(self, keep: Path | None = None) -> None:
+        """Evict oldest cached files when cache_dir exceeds max_cache_bytes."""
+        if self.max_cache_bytes <= 0 or not self.cache_dir.exists():
+            return
+        try:
+            entries = []
+            total = 0
+            for p in self.cache_dir.rglob("*"):
+                if p.is_file():
+                    st = p.stat()
+                    total += st.st_size
+                    entries.append((st.st_mtime, st.st_size, p))
+            if total <= self.max_cache_bytes:
+                return
+            entries.sort(key=lambda item: item[0])
+            for _mtime, sz, p in entries:
+                if total <= self.max_cache_bytes:
+                    break
+                if keep is not None and p == keep:
+                    continue
+                try:
+                    p.unlink(missing_ok=True)
+                    total -= sz
+                except OSError:
+                    pass
+        except OSError:
+            pass
+
+    def presigned_url(
+        self,
+        key: str,
+        expires_in: int = 3600,
+        response_content_disposition: str | None = None,
+    ) -> str:
+        params = {"Bucket": self.bucket, "Key": key}
+        if response_content_disposition:
+            params["ResponseContentDisposition"] = response_content_disposition
         url = self.client.generate_presigned_url(
             "get_object",
-            Params={"Bucket": self.bucket, "Key": key},
+            Params=params,
             ExpiresIn=expires_in,
         )
         if self.public_endpoint_url and self.endpoint_url:
@@ -569,7 +608,19 @@ class S3Storage(Storage):
 
     def serve(self, key: str, **send_file_kwargs):
         if self.public_endpoint_url:
-            return redirect(self.presigned_url(key))
+            disposition = None
+            as_attachment = send_file_kwargs.get("as_attachment")
+            download_name = send_file_kwargs.get("download_name")
+            if as_attachment or download_name:
+                disp_type = "attachment" if as_attachment else "inline"
+                if download_name:
+                    safe_name = str(download_name).replace('"', "'")
+                    disposition = f'{disp_type}; filename="{safe_name}"'
+                else:
+                    disposition = disp_type
+            return redirect(
+                self.presigned_url(key, response_content_disposition=disposition)
+            )
         _apply_send_file_cache_defaults(send_file_kwargs)
         return send_file(self.local_copy(key), **send_file_kwargs)
 
@@ -669,9 +720,10 @@ def _build_storage(config) -> Storage:
 # Per-org bucket helpers
 # ---------------------------------------------------------------------------
 
-#: In-memory cache of org_slug -> S3Storage (or None for default).
-#: Populated lazily; invalidated by ``invalidate_org_storage_cache()``.
-_org_storage_cache: dict[str, S3Storage | None] = {}
+#: In-memory cache of org_slug -> (cached_at_monotonic, S3Storage | None).
+#: Populated lazily with a short TTL; invalidated by ``invalidate_org_storage_cache()``.
+_ORG_STORAGE_CACHE_TTL_SECONDS = 60.0
+_org_storage_cache: dict[str, tuple[float, S3Storage | None]] = {}
 
 
 def sanitize_bucket_name(slug: str) -> str:
@@ -718,11 +770,15 @@ def _load_org_storage_config(org_slug: str) -> S3Storage | None:
 
 def get_org_storage(org_slug: str) -> S3Storage | None:
     """Return the dedicated ``S3Storage`` for *org_slug*, or ``None`` to use
-    the default bucket.  Results are cached in-process."""
-    if org_slug in _org_storage_cache:
-        return _org_storage_cache[org_slug]
+    the default bucket.  Results are cached in-process with a short TTL."""
+    now = time.monotonic()
+    cached = _org_storage_cache.get(org_slug)
+    if cached is not None:
+        cached_at, storage = cached
+        if (now - cached_at) < _ORG_STORAGE_CACHE_TTL_SECONDS:
+            return storage
     storage = _load_org_storage_config(org_slug)
-    _org_storage_cache[org_slug] = storage
+    _org_storage_cache[org_slug] = (now, storage)
     return storage
 
 

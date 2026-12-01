@@ -543,8 +543,7 @@ def test_enhanced_ocr_api_endpoint(flask_app, mock_ocr_response, tmp_path):
                     "kalanjiyam.utils.ocr_runner.run_ocr_remote",
                     return_value=mock_ocr_response,
                 ),
-                patch("kalanjiyam.utils.quotas.ensure_ocr_quota_for_project"),
-                patch("kalanjiyam.utils.quotas.consume_ocr_credit_for_project"),
+                patch("kalanjiyam.views.proofing.page.reserved_ocr_credit"),
                 patch(
                     "kalanjiyam.views.proofing.page.q.user_can_view_proofing_project",
                     return_value=True,
@@ -635,8 +634,7 @@ def test_enhanced_ocr_background_task(flask_app, mock_ocr_response, tmp_path):
                 "kalanjiyam.utils.ocr_runner.run_ocr_remote",
                 return_value=mock_ocr_response,
             ),
-            patch("kalanjiyam.utils.quotas.ensure_ocr_quota_for_project"),
-            patch("kalanjiyam.utils.quotas.consume_ocr_credit_for_project"),
+            patch("kalanjiyam.views.proofing.page.reserved_ocr_credit"),
         ):
             result = _run_enhanced_ocr_for_page_inner(
                 app_env="testing",
@@ -1222,8 +1220,7 @@ def test_line_segmentation_api_and_batch_task(flask_app, mock_ocr_response, tmp_
                 "kalanjiyam.utils.ocr_runner.run_ocr_remote",
                 return_value=mock_ocr_response,
             ) as mock_remote,
-            patch("kalanjiyam.utils.quotas.ensure_ocr_quota_for_project"),
-            patch("kalanjiyam.utils.quotas.consume_ocr_credit_for_project"),
+            patch("kalanjiyam.views.proofing.page.reserved_ocr_credit"),
         ):
             # Run background task with line_segmentation=True
             result = _run_enhanced_ocr_for_page_inner(
@@ -1263,8 +1260,7 @@ def test_line_segmentation_api_and_batch_task(flask_app, mock_ocr_response, tmp_
                     "kalanjiyam.utils.ocr_runner.run_ocr_remote",
                     return_value=mock_ocr_response,
                 ) as mock_api_remote,
-                patch("kalanjiyam.utils.quotas.ensure_ocr_quota_for_project"),
-                patch("kalanjiyam.utils.quotas.consume_ocr_credit_for_project"),
+                patch("kalanjiyam.views.proofing.page.reserved_ocr_credit"),
                 patch(
                     "kalanjiyam.views.proofing.page.q.user_can_view_proofing_project",
                     return_value=True,
@@ -1570,8 +1566,7 @@ def test_enhanced_ocr_api_with_upscale(flask_app, mock_ocr_response, tmp_path):
             with (
                 patch("kalanjiyam.views.proofing.page.get_page_image_filepath", return_value=dummy_img),
                 patch("kalanjiyam.utils.ocr_runner.run_ocr_remote", return_value=mock_ocr_response) as mock_api_remote,
-                patch("kalanjiyam.utils.quotas.ensure_ocr_quota_for_project"),
-                patch("kalanjiyam.utils.quotas.consume_ocr_credit_for_project"),
+                patch("kalanjiyam.views.proofing.page.reserved_ocr_credit"),
                 patch("kalanjiyam.views.proofing.page.q.user_can_view_proofing_project", return_value=True),
                 patch("kalanjiyam.views.proofing.decorators.current_user") as dec_user,
                 patch("kalanjiyam.views.proofing.page.current_user") as mock_user,
