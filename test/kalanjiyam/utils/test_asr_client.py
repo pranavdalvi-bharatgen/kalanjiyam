@@ -38,11 +38,11 @@ def test_normalize_asr_url():
 
 def test_select_asr_model():
     assert select_asr_model(model="custom-model") == "custom-model"
-    assert select_asr_model(language="sa") == "asr-sanskrit"
-    assert select_asr_model(language="san") == "asr-sanskrit"
-    assert select_asr_model(language="sanskrit") == "asr-sanskrit"
-    assert select_asr_model(language="ta") == "asr-large"
-    assert select_asr_model(language="en") == "asr-large"
+    assert select_asr_model(language="sa") == "whisper-large-v3"
+    assert select_asr_model(language="san") == "whisper-large-v3"
+    assert select_asr_model(language="sanskrit") == "whisper-large-v3"
+    assert select_asr_model(language="ta") == "whisper-large-v3"
+    assert select_asr_model(language="en") == "whisper-large-v3"
 
 
 def test_is_silence_or_noise():
@@ -78,7 +78,7 @@ def test_transcribe_audio_success():
         )
         assert result["text"] == "Hello world"
         assert result["language"] == "en"
-        assert result["model"] == "asr-large"
+        assert result["model"] == "whisper-large-v3"
         assert mock_post.called
         assert mock_post.call_args[0][0] == "http://10.195.100.51:4000/v1/audio/transcriptions"
 

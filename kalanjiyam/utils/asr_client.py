@@ -76,15 +76,10 @@ def select_asr_model(language: str | None = None, model: str | None = None) -> s
     """Select the most suitable ASR model given the target language and preference.
 
     - If a model is explicitly passed, use it.
-    - If language is Sanskrit ('sa', 'san', 'sanskrit'), defaults to 'asr-sanskrit'.
-    - Otherwise defaults to config DEFAULT_ASR_MODEL or 'asr-large'.
+    - Otherwise defaults to config DEFAULT_ASR_MODEL or 'whisper-large-v3'.
     """
     if model:
         return model.strip()
-
-    lang_clean = (language or "").strip().lower()
-    if lang_clean in {"sa", "san", "sanskrit"}:
-        return "asr-sanskrit"
 
     default_model = None
     try:
@@ -93,7 +88,7 @@ def select_asr_model(language: str | None = None, model: str | None = None) -> s
         # Outside application context
         pass
 
-    return default_model or "asr-large"
+    return default_model or "whisper-large-v3"
 
 
 def is_silence_or_noise(text: str) -> bool:

@@ -331,8 +331,8 @@ class BaseConfig:
         AI_SERVICE_API_KEY_2 or OCR_SERVICE_API_KEY_2,
     )
 
-    #: Default ASR model (e.g. asr-large, asr-sanskrit).
-    DEFAULT_ASR_MODEL = _env("DEFAULT_ASR_MODEL", "asr-large")
+    #: Default ASR model.
+    DEFAULT_ASR_MODEL = _env("DEFAULT_ASR_MODEL", "whisper-large-v3")
 
     #: Timeout in seconds for ASR HTTP requests.
     ASR_SERVICE_TIMEOUT = int(_env("ASR_SERVICE_TIMEOUT", "30") or "30")
